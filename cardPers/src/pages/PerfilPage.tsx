@@ -2,8 +2,10 @@ import { useNavigate } from "react-router-dom";
 import Etiqueta from "../components/Etiqueta";
 import Seccao from "../components/seccao";
 import { perfil } from "../data/perfil";
-import { projetos } from "../data/projetos";
-import { useState } from "react";
+// import { projetos } from "../data/projetos";
+import { projetos, type Projeto } from "../data/projetos";
+import React, { useEffect, useState } from "react";
+import { getUtilizadores, type Utilizador } from "../services/api";
 
 type Filtro = `todos` | `concluidos` | `emCurso`;
 
@@ -11,7 +13,61 @@ function PerfilPage() {
   const navigate = useNavigate();
 
   const [filtro, setFiltro] = useState<Filtro>("todos");
- // O estado da pesquisa, começa em string vazia
+
+  // Guarda a lista recebida da API
+  const [dados, setDados] = useState<Utilizador[]>([]);
+
+  // Começa a true porque vamos carregar os dados ao abrir a página
+  const [aCarregar, setAcarregar] = useState(true);
+
+  // Guarda uma mensafem caso o pedido falhe
+  const [erro, setErro] = useState("");
+
+  // Este efeito corre quando a página é apresentada
+  useEffect(() => {
+    // Muda o título da página
+    document.title = `Perfil de ${perfil.nome}`;
+    console.log("O efeito correu");
+    console.log("O Filtro actual é", filtro);
+  }, [filtro]); // array vazio que diz que o effeito corre apenas uma vez
+
+
+  // Este efeito pede os utilizados quando a página é apresentada
+  useEffect(() => {
+    // Permite cancelar o pedido se sairmos da página
+    const controlador = new AbortController();
+
+    // Pede os dados da API
+    async function pedirDados() {
+      try {
+        //delega o pedido ao serviço e guarda os dados recebidos
+        const utilizadores = await getUtilizadores(controlador.signal);
+        setDados(utilizadores);
+      
+      } catch (falha) {
+        // Não mostra erro se o pedido foi cancelado ao sair da página
+        if (!controlador.signal.aborted)
+          setErro(
+            falha instanceof Error
+              ? falha.message
+              :"Não foi possível carregar os utilizadores"
+        );
+      } finally {
+        // Terminar o carregamento, excepto se o pedido foi cancelado
+        if (!controlador.signal.aborted) {
+          setAcarregar(false)
+        }
+      }
+    }
+
+    pedirDados();
+
+    // Cancela o pedido quando o componente é removido
+    return () => controlador.abort();
+  }, []);
+  
+
+  // O estado da pesquisa, começa em string vazia
   // porque no início o utilizador ainda não escreveu nada
 
   const [pesquisa, setPesquisa] = useState("");
@@ -19,7 +75,7 @@ function PerfilPage() {
   const [listaProjetos, setListaProjetos] = useState<Projeto[]>(projetos);
   // Mensagem de sucesso
   const [mensagem, setMensagem] = useState("");
-  
+
   // Um estado por campo do formulário
   const [nome, setNome] = useState("");
   const [descricao, setDescricao] = useState("");
@@ -27,30 +83,30 @@ function PerfilPage() {
   const [concluido, setConcluido] = useState(false);
 
   // Um único filter com as duas condições
-  const projetosVisiveis = projetos.filter((projeto) => {
-    // Condição A: a categoria (o que já tinhamos)
-    let passarFiltro =true; 
-    if (filtro === "concluidos") return projeto.concluido;
-    if (filtro === "emCurso") return !projeto.concluido;
+  const projetosVisiveis = listaProjetos.filter((projeto) => {
+    //confirmar se o projecto corresponde à categoria selecionada
+    const passarFiltro = 
+      filtro === "todos" ||
+      (filtro === "concluidos" && projeto.concluido) ||
+      (filtro === "emCurso" && !projeto.concluido);
 
-    // Condição B: o texto escrito na caixa de pesquisa
+    // Confirma se o nome contém a pesquisa, sem distingui maúsculas
     const passaPesquisa = projeto.nome.toLowerCase()
           .includes(pesquisa.toLowerCase())
 
+    // O projecto precisa corresponder aos dois critérios
     return passarFiltro && passaPesquisa;
   });
-
 
   // Função para adicionar um novo projeto
   function adicionarProjeto(evento: React.FormEvent) {
     // Trava o comportamento do HTML, que era recarregar a página
     evento.preventDefault();
 
-    
     // Campo obrigatório: sem nome não se cria nada
     if (nome.trim() === "") return;
 
-       // ID novo: o maior que existe mais um
+    // ID novo: o maior que existe mais um
     const idNovo = Math.max(0, ...listaProjetos.map((p) => p.id)) + 1;
     
     // o input é um string. O Projecto quer um array
@@ -108,7 +164,9 @@ function PerfilPage() {
         <div className="mt-8">
           <Seccao titulo="Sobre mim">
             <p className="mt-3 leading-7 text-slate-600">
-              Sou estudante de Desenvolvimento de Software e tenho interesse em desenvolvimento Web, React, Jogos e Anime.
+              Sou estudante de Desenvolvimento de Software e tenho interesse em
+              desenvolvimento Web, React, Inteligência Artificial e experiência
+              de utilizador.
             </p>
           </Seccao>
         </div>
@@ -120,6 +178,38 @@ function PerfilPage() {
                 <Etiqueta key={interesse} texto={interesse} />
               ))}
             </div>
+          </Seccao>
+        </div>
+
+        <div className="mt-8">
+          <Seccao titulo="Utilizadores da API">
+
+            {/* Enquanto esperamos pela resposta */}
+            {aCarregar && <p>A carregar utilizadores...</p>}
+
+            {/* Se o pedido falhou, mostra a mensagem de erro */}
+            {!aCarregar && erro !== "" && (
+              <p role="alert" className="text-red-700">
+                Erro: {erro}
+              </p>
+            )}
+
+            {/* Se terminou sem erro, mostra a lista */}
+            {!aCarregar && erro === "" && (
+              <ul className="space-y-3">
+                {dados.map((utilizador) => (
+                  <li
+                    key={utilizador.id}
+                    className="rounded-lg border border-slate-200 p-3"
+                  >
+                    <p className="font-bold">{utilizador.name}</p>
+                    <p>{utilizador.email}</p>
+                    <p>Empresa: {utilizador.company.name}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+
           </Seccao>
         </div>
 
@@ -140,7 +230,7 @@ function PerfilPage() {
                             focus:border-slate-500 focus:outline-none" 
             />
 
-              {/* onSubmit no form, nao onClick no botão */}
+            {/* onSubmit no form, nao onClick no botão */}
 
             <form 
               onSubmit = {adicionarProjeto}
@@ -203,6 +293,7 @@ function PerfilPage() {
               </button>
             </form>
 
+
             <div className="mb-4 flex flex-wrap gap-2">
               <button
                 onClick={() => setFiltro("todos")}
@@ -262,7 +353,7 @@ function PerfilPage() {
                       {projeto.concluido ? (
                         <Etiqueta texto="Concluído" destaque />
                       ) : (
-                        <Etiqueta texto="Em curso" emCurso />
+                        <Etiqueta texto="Em curso" emCurso/>
                       )}
                     </div>
                   </article>
